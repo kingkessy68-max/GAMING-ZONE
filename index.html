@@ -227,6 +227,20 @@
       color: gold;
     }
 
+    #btn-afficher-plus {
+      display: none;
+      width: 100%;
+      padding: 11px 16px;
+      margin: 14px 0 6px;
+      background-color: #222;
+      color: orange;
+      border: 2px solid orange;
+      border-radius: 25px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
     #etat, #aucun-resultat {
       text-align: center;
       color: #ccc;
@@ -271,35 +285,6 @@
       cursor: pointer;
     }
 
-    #alerte-blocage {
-      display: none;
-      background: #2b1800;
-      border: 1px solid orange;
-      color: #ffe3b3;
-      border-radius: 10px;
-      padding: 10px 12px;
-      margin-bottom: 8px;
-      font-size: 13px;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    #alerte-blocage.visible {
-      display: flex;
-    }
-
-    #alerte-blocage button {
-      background: orange;
-      color: black;
-      border: none;
-      border-radius: 7px;
-      padding: 6px 10px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-
     #iframe-jeu {
       flex: 1;
       width: 100%;
@@ -328,21 +313,14 @@
   <div id="categories"></div>
   <p id="etat">Chargement...</p>
   <ul id="liste-jeux"></ul>
+  <button id="btn-afficher-plus" type="button">Afficher plus de jeux</button>
   <p id="aucun-resultat">Aucun jeu trouvé.</p>
 
   <div id="lecteur" aria-hidden="true">
     <div class="barre-lecteur">
       <strong id="titre-jeu">Jeu</strong>
       <div>
-        <a id="lien-externe" href="#" target="_blank" rel="noopener noreferrer" style="color:orange;margin-right:10px;">Ouvrir dehors</a>
         <button id="btn-fermer" type="button">Fermer</button>
-      </div>
-    </div>
-    <div id="alerte-blocage">
-      <span id="texte-alerte">Chargement en cours...</span>
-      <div>
-        <button id="btn-reessayer" type="button">Réessayer</button>
-        <button id="btn-ouvrir-secours" type="button">Ouvrir dehors</button>
       </div>
     </div>
     <iframe id="iframe-jeu" allowfullscreen></iframe>
@@ -584,12 +562,13 @@
     const CLE_FAVORIS = "gaming_zone_favoris_v1";
     const CLE_RECENTS = "gaming_zone_recents_v1";
     const MAX_RECENTS = 6;
-    const DELAI_VERIF_IFRAME_MS = 4500;
+    const TAILLE_LOT = 60;
 
     const liste = document.getElementById("liste-jeux");
     const barre = document.getElementById("recherche");
     const btnHasard = document.getElementById("btn-hasard");
     const btnPack1000 = document.getElementById("btn-pack-1000");
+    const btnAfficherPlus = document.getElementById("btn-afficher-plus");
     const recentsSection = document.getElementById("recents-section");
     const listeRecents = document.getElementById("liste-recents");
     const btnEffacerRecents = document.getElementById("btn-effacer-recents");
@@ -600,21 +579,15 @@
     const lecteur = document.getElementById("lecteur");
     const iframeJeu = document.getElementById("iframe-jeu");
     const titreJeu = document.getElementById("titre-jeu");
-    const lienExterne = document.getElementById("lien-externe");
     const btnFermer = document.getElementById("btn-fermer");
-    const alerteBlocage = document.getElementById("alerte-blocage");
-    const texteAlerte = document.getElementById("texte-alerte");
-    const btnReessayer = document.getElementById("btn-reessayer");
-    const btnOuvrirSecours = document.getElementById("btn-ouvrir-secours");
 
     let jeuxBase = [];
     let tousLesJeux = [];
     let jeuxFiltres = [];
+    let limiteAffichage = TAILLE_LOT;
     let categorieActive = "Tous";
     let favoris = chargerFavoris();
     let recents = chargerRecents();
-    let jeuActuel = null;
-    let timerBlocage = null;
     let pack1000Charge = false;
 
     function chargerFavoris() {
@@ -694,7 +667,7 @@
       }
       sauvegarderFavoris();
       construireCategories(tousLesJeux);
-      filtrerEtAfficher();
+      filtrerEtAfficher(false);
     }
 
     function htmlMiniJeuLocal(type) {
@@ -733,62 +706,24 @@
         <\/script></body></html>`;
     }
 
-    function stopTimerBlocage() {
-      if (timerBlocage) {
-        clearTimeout(timerBlocage);
-        timerBlocage = null;
-      }
-    }
+    function ouvrirJeu(jeu) {
+      enregistrerRecent(jeu);
 
-    function chargerDansLecteur(jeu) {
-      stopTimerBlocage();
-      alerteBlocage.classList.remove("visible");
-
-      const estLocal = Boolean(jeu.embed && jeu.embed.startsWith("local:"));
-      if (estLocal) {
+      if (jeu.embed && jeu.embed.startsWith("local:")) {
+        titreJeu.textContent = jeu.title || "Jeu";
         iframeJeu.removeAttribute("src");
         iframeJeu.srcdoc = htmlMiniJeuLocal(jeu.embed);
+        lecteur.classList.add("actif");
+        lecteur.setAttribute("aria-hidden", "false");
         return;
       }
 
-      const cible = jeu.embed || jeu.url || "";
-      iframeJeu.removeAttribute("srcdoc");
-      iframeJeu.src = cible;
-
-      texteAlerte.textContent = "Vérification de l'intégration...";
-      alerteBlocage.classList.add("visible");
-
-      timerBlocage = setTimeout(() => {
-        texteAlerte.textContent = "Le site externe bloque peut-être l'affichage intégré ou met du temps à répondre.";
-        alerteBlocage.classList.add("visible");
-      }, DELAI_VERIF_IFRAME_MS);
-    }
-
-    iframeJeu.addEventListener("load", () => {
-      if (!jeuActuel) return;
-      if (jeuActuel.embed && jeuActuel.embed.startsWith("local:")) return;
-      stopTimerBlocage();
-      texteAlerte.textContent = "Si l'écran reste vide (protection X-Frame/CSP), ouvre le jeu hors du lecteur.";
-      alerteBlocage.classList.add("visible");
-    });
-
-    function ouvrirJeu(jeu) {
-      jeuActuel = jeu;
-      enregistrerRecent(jeu);
-      titreJeu.textContent = jeu.title || "Jeu";
-      lienExterne.href = jeu.url || "#";
-      lienExterne.style.display = jeu.url ? "inline" : "none";
-      btnOuvrirSecours.style.display = jeu.url ? "inline-block" : "none";
-
-      chargerDansLecteur(jeu);
-      lecteur.classList.add("actif");
-      lecteur.setAttribute("aria-hidden", "false");
+      if (jeu.url) {
+        window.open(jeu.url, "_blank", "noopener,noreferrer");
+      }
     }
 
     function fermerJeu() {
-      stopTimerBlocage();
-      jeuActuel = null;
-      alerteBlocage.classList.remove("visible");
       iframeJeu.removeAttribute("srcdoc");
       iframeJeu.src = "";
       lecteur.classList.remove("actif");
@@ -796,14 +731,6 @@
     }
 
     btnFermer.addEventListener("click", fermerJeu);
-    btnReessayer.addEventListener("click", () => {
-      if (jeuActuel) chargerDansLecteur(jeuActuel);
-    });
-    btnOuvrirSecours.addEventListener("click", () => {
-      if (jeuActuel && jeuActuel.url) {
-        window.open(jeuActuel.url, "_blank", "noopener,noreferrer");
-      }
-    });
 
     btnHasard.addEventListener("click", () => {
       const pool = jeuxFiltres.length ? jeuxFiltres : tousLesJeux;
@@ -812,8 +739,7 @@
       ouvrirJeu(pool[index]);
     });
 
-    function genererMiniature(jeu) {
-      if (jeu.thumb) return jeu.thumb;
+    function genererMiniatureSvg(jeu) {
       const couleurs = { Course: "#ff7b00", Action: "#e63946", Multijoueur: "#2a9d8f", Réflexion: "#457b9d", Mobile: "#8338ec" };
       const bg = couleurs[jeu.category] || "#333333";
       const initiales = (jeu.title || "GZ").split(/\s+/).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
@@ -821,7 +747,22 @@
       return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
     }
 
-    function filtrerEtAfficher() {
+    function obtenirSourceMiniature(jeu) {
+      if (jeu.thumb) return jeu.thumb;
+      if (jeu.url) {
+        try {
+          const domaine = new URL(jeu.url).hostname;
+          return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domaine)}&sz=128`;
+        } catch (e) {}
+      }
+      return genererMiniatureSvg(jeu);
+    }
+
+    function filtrerEtAfficher(reinitialiserLimite = true) {
+      if (reinitialiserLimite) {
+        limiteAffichage = TAILLE_LOT;
+      }
+
       const mot = barre.value.trim().toLowerCase();
       jeuxFiltres = tousLesJeux.filter((jeu) => {
         const okCat = categorieActive === "Tous" || (categorieActive === "Favoris" && estFavori(jeu.title)) || jeu.category === categorieActive;
@@ -829,8 +770,10 @@
         return okCat && okMot;
       });
 
+      const aAfficher = jeuxFiltres.slice(0, limiteAffichage);
       liste.innerHTML = "";
-      for (const jeu of jeuxFiltres) {
+
+      for (const jeu of aAfficher) {
         const li = document.createElement("li");
         const wrap = document.createElement("div");
         wrap.className = "carte-wrap";
@@ -840,9 +783,14 @@
         btn.className = "carte";
 
         const img = document.createElement("img");
-        img.src = genererMiniature(jeu);
+        img.src = obtenirSourceMiniature(jeu);
         img.alt = jeu.title || "Jeu";
         img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = genererMiniatureSvg(jeu);
+        };
         btn.appendChild(img);
 
         const span = document.createElement("span");
@@ -858,7 +806,7 @@
 
         const mode = document.createElement("span");
         mode.className = "badge-mode";
-        mode.textContent = jeu.embed && jeu.embed.startsWith("local:") ? "Intégré" : "Externe";
+        mode.textContent = jeu.embed && jeu.embed.startsWith("local:") ? "Intégré" : "Nouvel onglet";
         btn.appendChild(mode);
 
         const favBtn = document.createElement("button");
@@ -880,7 +828,13 @@
         liste.appendChild(li);
       }
 
-      etat.textContent = `${jeuxFiltres.length} jeu(x) affiché(s) · ${favoris.length} favori(s)`;
+      const reste = jeuxFiltres.length - aAfficher.length;
+      btnAfficherPlus.style.display = reste > 0 ? "block" : "none";
+      if (reste > 0) {
+        btnAfficherPlus.textContent = `Afficher plus de jeux (${reste} restant(s))`;
+      }
+
+      etat.textContent = `${aAfficher.length} / ${jeuxFiltres.length} jeu(x) affiché(s) · ${favoris.length} favori(s)`;
       messageVide.style.display = jeuxFiltres.length === 0 ? "block" : "none";
     }
 
@@ -895,7 +849,7 @@
         btn.addEventListener("click", () => {
           categorieActive = cat;
           construireCategories(tousLesJeux);
-          filtrerEtAfficher();
+          filtrerEtAfficher(true);
         });
         zonesCategories.appendChild(btn);
       }
@@ -933,7 +887,7 @@
 
       construireCategories(tousLesJeux);
       afficherRecents();
-      filtrerEtAfficher();
+      filtrerEtAfficher(true);
     }
 
     function chargerCatalogue() {
@@ -944,17 +898,942 @@
         tousLesJeux = [...jeuxBase];
         construireCategories(tousLesJeux);
         afficherRecents();
-        filtrerEtAfficher();
+        filtrerEtAfficher(true);
       } catch (e) {
         etat.textContent = "Erreur de lecture des jeux.";
       }
     }
 
+    btnAfficherPlus.addEventListener("click", () => {
+      limiteAffichage += TAILLE_LOT;
+      filtrerEtAfficher(false);
+    });
+
     if (btnPack1000) {
       btnPack1000.addEventListener("click", activerPack1000);
     }
 
-    barre.addEventListener("input", filtrerEtAfficher);
+    barre.addEventListener("input", () => filtrerEtAfficher(true));
+    chargerCatalogue();
+  </script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gaming Zone</title>
+  <style>
+    body {
+      background-color: black;
+      color: white;
+      font-family: sans-serif;
+      margin: 0;
+      padding: 15px;
+    }
+
+    h1 {
+      color: orange;
+      margin-bottom: 5px;
+    }
+
+    #recherche {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      padding: 12px 16px;
+      margin: 15px 0 10px;
+      font-size: 16px;
+      background-color: #222;
+      color: white;
+      border: 2px solid orange;
+      border-radius: 25px;
+    }
+
+    #btn-hasard {
+      display: block;
+      width: 100%;
+      padding: 11px 16px;
+      margin: 0 0 10px;
+      background-color: orange;
+      color: black;
+      border: none;
+      border-radius: 25px;
+      font-size: 15px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #btn-hasard:active {
+      transform: scale(0.98);
+    }
+
+    #btn-pack-1000 {
+      display: block;
+      width: 100%;
+      padding: 10px 16px;
+      margin: 0 0 14px;
+      background-color: #222;
+      color: orange;
+      border: 2px solid orange;
+      border-radius: 25px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #btn-pack-1000:disabled {
+      opacity: 0.65;
+      cursor: default;
+    }
+
+    #recents-section {
+      display: none;
+      background-color: #161616;
+      border: 1px solid #333;
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 14px;
+    }
+
+    #recents-section.actif {
+      display: block;
+    }
+
+    .recents-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .recents-header h2 {
+      margin: 0;
+      font-size: 15px;
+      color: orange;
+    }
+
+    #btn-effacer-recents {
+      background: transparent;
+      color: #ccc;
+      border: 1px solid #555;
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    #liste-recents {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .recent-btn {
+      flex: 0 0 auto;
+      background-color: #262626;
+      color: white;
+      border: 1px solid orange;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: bold;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    #categories {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .cat-btn {
+      background-color: #222;
+      color: white;
+      border: 1px solid orange;
+      border-radius: 20px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    .cat-btn.actif {
+      background-color: orange;
+      color: black;
+    }
+
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    .carte-wrap {
+      position: relative;
+      height: 100%;
+    }
+
+    .carte {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background-color: orange;
+      color: black;
+      padding: 14px;
+      border-radius: 12px;
+      text-align: center;
+      font-weight: bold;
+      cursor: pointer;
+      border: none;
+      width: 100%;
+      height: 100%;
+      box-sizing: border-box;
+    }
+
+    .carte img {
+      width: 70%;
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 10px;
+      background-color: #111;
+    }
+
+    .badge-cat {
+      font-size: 11px;
+      background-color: rgba(0, 0, 0, 0.15);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+
+    .badge-mode {
+      font-size: 10px;
+      background-color: #111;
+      color: #ffd166;
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .fav-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: none;
+      background-color: rgba(0, 0, 0, 0.75);
+      color: white;
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .fav-btn.actif {
+      background-color: black;
+      color: gold;
+    }
+
+    #btn-afficher-plus {
+      display: none;
+      width: 100%;
+      padding: 11px 16px;
+      margin: 14px 0 6px;
+      background-color: #222;
+      color: orange;
+      border: 2px solid orange;
+      border-radius: 25px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #etat, #aucun-resultat {
+      text-align: center;
+      color: #ccc;
+      margin-top: 15px;
+    }
+
+    #aucun-resultat {
+      display: none;
+    }
+
+    #lecteur {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.96);
+      z-index: 999;
+      flex-direction: column;
+      padding: 12px;
+      box-sizing: border-box;
+    }
+
+    #lecteur.actif {
+      display: flex;
+    }
+
+    .barre-lecteur {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .barre-lecteur button {
+      background: orange;
+      color: black;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+
+    #iframe-jeu {
+      flex: 1;
+      width: 100%;
+      border: 2px solid orange;
+      border-radius: 10px;
+      background: #111;
+    }
+  </style>
+</head>
+<body>
+  <h1>GAMING ZONE</h1>
+  <p>BIENVENUE SUR UN ENDROIT OÙ VOUS ALLEZ TROUVER DES JEUX POUR PASSER LE TEMPS</p>
+
+  <input id="recherche" type="search" placeholder="Chercher un jeu...">
+  <button id="btn-hasard" type="button">🎲 Jeu au hasard</button>
+  <button id="btn-pack-1000" type="button">+ Charger pack 1000 jeux (total 1214)</button>
+
+  <section id="recents-section" aria-label="Récemment joués">
+    <div class="recents-header">
+      <h2>⏱️ Récemment joués</h2>
+      <button id="btn-effacer-recents" type="button">Effacer</button>
+    </div>
+    <div id="liste-recents"></div>
+  </section>
+
+  <div id="categories"></div>
+  <p id="etat">Chargement...</p>
+  <ul id="liste-jeux"></ul>
+  <button id="btn-afficher-plus" type="button">Afficher plus de jeux</button>
+  <p id="aucun-resultat">Aucun jeu trouvé.</p>
+
+  <div id="lecteur" aria-hidden="true">
+    <div class="barre-lecteur">
+      <strong id="titre-jeu">Jeu</strong>
+      <div>
+        <button id="btn-fermer" type="button">Fermer</button>
+      </div>
+    </div>
+    <iframe id="iframe-jeu" allowfullscreen></iframe>
+  </div>
+
+  <script type="application/json" id="jeux-data">
+    [
+      { "title": "Morpion Local", "category": "Réflexion", "url": "", "embed": "local:morpion", "thumb": "" },
+      { "title": "Réflexe Clic", "category": "Action", "url": "", "embed": "local:reflexe", "thumb": "" },
+      { "title": "Subway Surfers", "category": "Course", "url": "https://poki.com/fr/g/subway-surfers", "embed": "", "thumb": "" },
+      { "title": "Tic Tac Toe Ultimate", "category": "Réflexion", "url": "https://poki.com/fr/g/tic-tac-toe-ultimate", "embed": "", "thumb": "" },
+      { "title": "Blood Strike", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.netease.newspike", "embed": "", "thumb": "" },
+      { "title": "MineFun.io", "category": "Multijoueur", "url": "https://poki.com/fr/g/minefun-io", "embed": "", "thumb": "" },
+      { "title": "Temple Run 2", "category": "Course", "url": "https://poki.com/fr/g/temple-run-2", "embed": "", "thumb": "" },
+      { "title": "Moto X3M", "category": "Course", "url": "https://poki.com/fr/g/moto-x3m", "embed": "", "thumb": "" },
+      { "title": "Smash Karts", "category": "Multijoueur", "url": "https://poki.com/fr/g/smash-karts", "embed": "", "thumb": "" },
+      { "title": "1v1.LOL", "category": "Action", "url": "https://poki.com/fr/g/1v1-lol", "embed": "", "thumb": "" },
+      { "title": "Stickman Hook", "category": "Action", "url": "https://poki.com/fr/g/stickman-hook", "embed": "", "thumb": "" },
+      { "title": "Slope", "category": "Course", "url": "https://poki.com/fr/g/slope", "embed": "", "thumb": "" },
+      { "title": "Water Sort Puzzle", "category": "Réflexion", "url": "https://poki.com/fr/g/water-sort-puzzle", "embed": "", "thumb": "" },
+      { "title": "Stumble Guys", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.kitkagames.fallguys", "embed": "", "thumb": "" },
+      { "title": "Free Fire", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.dts.freefireth", "embed": "", "thumb": "" },
+      { "title": "Roblox", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.roblox.client", "embed": "", "thumb": "" },
+      { "title": "Venge.io", "category": "Action", "url": "https://poki.com/fr/g/venge-io", "embed": "", "thumb": "" },
+      { "title": "Drive Mad", "category": "Course", "url": "https://poki.com/fr/g/drive-mad", "embed": "", "thumb": "" },
+      { "title": "Monkey Mart", "category": "Réflexion", "url": "https://poki.com/fr/g/monkey-mart", "embed": "", "thumb": "" },
+      { "title": "Geometry Dash", "category": "Course", "url": "https://poki.com/fr/g/geometry-dash-online", "embed": "", "thumb": "" },
+      { "title": "Krunker.io", "category": "Multijoueur", "url": "https://poki.com/fr/g/krunker-io", "embed": "", "thumb": "" },
+      { "title": "Crossy Road", "category": "Course", "url": "https://poki.com/fr/g/crossy-road", "embed": "", "thumb": "" },
+      { "title": "2048", "category": "Réflexion", "url": "https://poki.com/fr/g/2048", "embed": "", "thumb": "" },
+      { "title": "Call of Duty: Mobile", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.activision.callofduty.shooter", "embed": "", "thumb": "" },
+      { "title": "PUBG Mobile", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.tencent.ig", "embed": "", "thumb": "" },
+      { "title": "Brawl Stars", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.supercell.brawlstars", "embed": "", "thumb": "" },
+      { "title": "Tunnel Rush", "category": "Course", "url": "https://poki.com/fr/g/tunnel-rush", "embed": "", "thumb": "" },
+      { "title": "Soccer Skills Euro Cup", "category": "Action", "url": "https://poki.com/fr/g/soccer-skills-euro-cup", "embed": "", "thumb": "" },
+      { "title": "Basketball Stars", "category": "Multijoueur", "url": "https://poki.com/fr/g/basketball-stars", "embed": "", "thumb": "" },
+      { "title": "Eggy Car", "category": "Course", "url": "https://poki.com/fr/g/eggy-car", "embed": "", "thumb": "" },
+      { "title": "Wordle", "category": "Réflexion", "url": "https://www.nytimes.com/games/wordle/index.html", "embed": "", "thumb": "" },
+      { "title": "Among Us", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.innersloth.spacemafia", "embed": "", "thumb": "" },
+      { "title": "Clash Royale", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.supercell.clashroyale", "embed": "", "thumb": "" },
+      { "title": "Minecraft", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.mojang.minecraftpe", "embed": "", "thumb": "" },
+      { "title": "Agar.io", "category": "Multijoueur", "url": "https://agar.io", "embed": "", "thumb": "" },
+      { "title": "Slither.io", "category": "Multijoueur", "url": "https://slither.io", "embed": "", "thumb": "" },
+      { "title": "Genshin Impact", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.miHoYo.GenshinImpact", "embed": "", "thumb": "" },
+      { "title": "eFootball", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=jp.konami.pesam", "embed": "", "thumb": "" },
+      { "title": "FC Mobile", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.ea.gp.fifamobile", "embed": "", "thumb": "" },
+      { "title": "Rocket League Sideswipe", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.Psyonix.RL2D", "embed": "", "thumb": "" },
+      { "title": "Fall Guys (Web)", "category": "Multijoueur", "url": "https://poki.com/fr/g/fall-guys", "embed": "", "thumb": "" },
+      { "title": "Shell Shockers", "category": "Multijoueur", "url": "https://shellshock.io", "embed": "", "thumb": "" },
+      { "title": "Ev.io", "category": "Action", "url": "https://ev.io", "embed": "", "thumb": "" },
+      { "title": "ZombsRoyale.io", "category": "Action", "url": "https://zombsroyale.io", "embed": "", "thumb": "" },
+      { "title": "Diep.io", "category": "Multijoueur", "url": "https://diep.io", "embed": "", "thumb": "" },
+      { "title": "Paper.io 2", "category": "Multijoueur", "url": "https://poki.com/fr/g/paper-io-2", "embed": "", "thumb": "" },
+      { "title": "Retro Bowl", "category": "Action", "url": "https://poki.com/fr/g/retro-bowl", "embed": "", "thumb": "" },
+      { "title": "Fireboy and Watergirl", "category": "Réflexion", "url": "https://poki.com/fr/g/fireboy-and-watergirl-1-forest-temple", "embed": "", "thumb": "" },
+      { "title": "Run 3", "category": "Course", "url": "https://poki.com/fr/g/run-3", "embed": "", "thumb": "" },
+      { "title": "Cookie Clicker", "category": "Réflexion", "url": "https://orteil.dashnet.org/cookieclicker/", "embed": "", "thumb": "" },
+      { "title": "Chess.com", "category": "Réflexion", "url": "https://www.chess.com/play/online", "embed": "", "thumb": "" },
+      { "title": "8 Ball Pool", "category": "Multijoueur", "url": "https://www.miniclip.com/games/8-ball-pool-multiplayer/fr/", "embed": "", "thumb": "" },
+      { "title": "Hill Climb Racing", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.fingersoft.hcr", "embed": "", "thumb": "" },
+      { "title": "Asphalt Legends Unite", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.gameloft.android.ANMP.GloftA9HM", "embed": "", "thumb": "" },
+      { "title": "Sonic Dash", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.sega.sonicdash", "embed": "", "thumb": "" },
+      { "title": "Alto's Odyssey", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.noodlecake.altosodyssey", "embed": "", "thumb": "" },
+      { "title": "PK XD", "category": "Multijoueur", "url": "https://poki.com/fr/g/pk-xd", "embed": "", "thumb": "" },
+      { "title": "Raft Wars", "category": "Action", "url": "https://poki.com/fr/g/raft-wars", "embed": "", "thumb": "" },
+      { "title": "Bob The Robber 4", "category": "Réflexion", "url": "https://poki.com/fr/g/bob-the-robber-4", "embed": "", "thumb": "" },
+      { "title": "Idle Breakout", "category": "Réflexion", "url": "https://poki.com/fr/g/idle-breakout", "embed": "", "thumb": "" },
+      { "title": "Ludo Hero", "category": "Multijoueur", "url": "https://poki.com/fr/g/ludo-hero", "embed": "", "thumb": "" },
+      { "title": "Tag", "category": "Multijoueur", "url": "https://poki.com/fr/g/tag", "embed": "", "thumb": "" },
+      { "title": "Penalty Shooters 2", "category": "Action", "url": "https://poki.com/fr/g/penalty-shooters-2", "embed": "", "thumb": "" },
+      { "title": "Drift Boss", "category": "Course", "url": "https://poki.com/fr/g/drift-boss", "embed": "", "thumb": "" },
+      { "title": "Cut the Rope", "category": "Réflexion", "url": "https://poki.com/fr/g/cut-the-rope", "embed": "", "thumb": "" },
+      { "title": "Papa's Pizzeria", "category": "Réflexion", "url": "https://poki.com/fr/g/papas-pizzeria", "embed": "", "thumb": "" },
+      { "title": "Gartic.io", "category": "Multijoueur", "url": "https://gartic.io", "embed": "", "thumb": "" },
+      { "title": "Skribbl.io", "category": "Multijoueur", "url": "https://skribbl.io", "embed": "", "thumb": "" },
+      { "title": "Tetris", "category": "Réflexion", "url": "https://tetris.com/play-tetris", "embed": "", "thumb": "" },
+      { "title": "Pac-Man", "category": "Action", "url": "https://www.google.com/logos/2010/pacman10-i.html", "embed": "", "thumb": "" },
+      { "title": "Snake", "category": "Course", "url": "https://playsnake.org", "embed": "", "thumb": "" },
+      { "title": "Honkai: Star Rail", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.HoYoverse.hkrpgoversea", "embed": "", "thumb": "" },
+      { "title": "Zenless Zone Zero", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.HoYoverse.Nap", "embed": "", "thumb": "" },
+      { "title": "Wuthering Waves", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.kurogame.wutheringwaves.global", "embed": "", "thumb": "" },
+      { "title": "Mobile Legends: Bang Bang", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.mobile.legends", "embed": "", "thumb": "" },
+      { "title": "Arena of Valor", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.ngame.allstar.eu", "embed": "", "thumb": "" },
+      { "title": "League of Legends: Wild Rift", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.riotgames.league.wildrift", "embed": "", "thumb": "" },
+      { "title": "Teamfight Tactics Mobile", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.riotgames.league.teamfighttactics", "embed": "", "thumb": "" },
+      { "title": "Pokémon GO", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.nianticlabs.pokemongo", "embed": "", "thumb": "" },
+      { "title": "Cookie Run: Kingdom", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.devsisters.ck", "embed": "", "thumb": "" },
+      { "title": "Shadow Fight 2", "category": "Action", "url": "https://play.google.com/store/apps/details?id=com.nekki.shadowfight", "embed": "", "thumb": "" },
+      { "title": "Plants vs. Zombies 2", "category": "Réflexion", "url": "https://play.google.com/store/apps/details?id=com.ea.game.pvz2_row", "embed": "", "thumb": "" },
+      { "title": "Jetpack Joyride", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.halfbrick.jetpackjoyride", "embed": "", "thumb": "" },
+      { "title": "Fruit Ninja", "category": "Action", "url": "https://play.google.com/store/apps/details?id=com.halfbrick.fruitninjafree", "embed": "", "thumb": "" },
+      { "title": "Geometry Dash Lite", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.robtopx.geometryjump", "embed": "", "thumb": "" },
+      { "title": "Piano Tiles 2", "category": "Réflexion", "url": "https://play.google.com/store/apps/details?id=com.cmplay.tiles2", "embed": "", "thumb": "" },
+      { "title": "Block Blast", "category": "Réflexion", "url": "https://play.google.com/store/apps/details?id=com.block.juggle", "embed": "", "thumb": "" },
+      { "title": "Royal Match", "category": "Réflexion", "url": "https://play.google.com/store/apps/details?id=com.dreamgames.royalmatch", "embed": "", "thumb": "" },
+      { "title": "Candy Crush Saga", "category": "Réflexion", "url": "https://play.google.com/store/apps/details?id=com.king.candycrushsaga", "embed": "", "thumb": "" },
+      { "title": "Ludo King", "category": "Multijoueur", "url": "https://play.google.com/store/apps/details?id=com.ludo.king", "embed": "", "thumb": "" },
+      { "title": "My Talking Tom 2", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.outfit7.mytalkingtom2", "embed": "", "thumb": "" },
+      { "title": "Traffic Rider", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.skgames.trafficrider", "embed": "", "thumb": "" },
+      { "title": "Extreme Car Driving Simulator", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.axesinmotion.drive", "embed": "", "thumb": "" },
+      { "title": "Hole.io", "category": "Multijoueur", "url": "https://play.google.com/store/apps/details?id=io.voodoo.holeio", "embed": "", "thumb": "" },
+      { "title": "Bridge Race", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.supersonic.running", "embed": "", "thumb": "" },
+      { "title": "Worms Zone.io", "category": "Multijoueur", "url": "https://play.google.com/store/apps/details?id=com.wildspike.wormszone", "embed": "", "thumb": "" },
+      { "title": "Mob Control", "category": "Action", "url": "https://play.google.com/store/apps/details?id=com.voodoo.mobcontrol", "embed": "", "thumb": "" },
+      { "title": "Township", "category": "Réflexion", "url": "https://play.google.com/store/apps/details?id=com.playrix.township", "embed": "", "thumb": "" },
+      { "title": "Delta Force", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.proxima.dfm", "embed": "", "thumb": "" },
+      { "title": "Warframe", "category": "Mobile", "url": "https://play.google.com/store/apps/details?id=com.digitalextremes.warframe", "embed": "", "thumb": "" },
+      { "title": "Subway Surfers City", "category": "Course", "url": "https://play.google.com/store/apps/details?id=com.sybogames.subwaysurferscity", "embed": "", "thumb": "" },
+      { "title": "YoHoHo.io", "category": "Multijoueur", "url": "https://poki.com/fr/g/yohoho-io", "embed": "", "thumb": "" },
+      { "title": "Repuls.io", "category": "Action", "url": "https://poki.com/fr/g/repuls-io", "embed": "", "thumb": "" },
+      { "title": "Rooftop Snipers", "category": "Multijoueur", "url": "https://poki.com/fr/g/rooftop-snipers", "embed": "", "thumb": "" },
+      { "title": "Getaway Shootout", "category": "Multijoueur", "url": "https://poki.com/fr/g/getaway-shootout", "embed": "", "thumb": "" },
+      { "title": "Apple Knight", "category": "Action", "url": "https://poki.com/fr/g/apple-knight", "embed": "", "thumb": "" },
+      { "title": "Dadish", "category": "Réflexion", "url": "https://poki.com/fr/g/dadish", "embed": "", "thumb": "" },
+      { "title": "Red Ball 4", "category": "Action", "url": "https://poki.com/fr/g/red-ball-4", "embed": "", "thumb": "" },
+      { "title": "Survival Island", "category": "Action", "url": "https://poki.com/fr/g/survival-island", "embed": "", "thumb": "" },
+      { "title": "Ducklings.io", "category": "Multijoueur", "url": "https://poki.com/fr/g/ducklings-io", "embed": "", "thumb": "" },
+      { "title": "Vectaria.io", "category": "Multijoueur", "url": "https://poki.com/fr/g/vectaria-io", "embed": "", "thumb": "" },
+      { "title": "Narrow.One", "category": "Multijoueur", "url": "https://poki.com/fr/g/narrow-one", "embed": "", "thumb": "" },
+      { "title": "Crazy Cars", "category": "Course", "url": "https://poki.com/fr/g/crazy-cars", "embed": "", "thumb": "" },
+      { "title": "Super Liquid Soccer", "category": "Action", "url": "https://poki.com/fr/g/super-liquid-soccer", "embed": "", "thumb": "" },
+      { "title": "There Is No Game", "category": "Réflexion", "url": "https://poki.com/fr/g/there-is-no-game", "embed": "", "thumb": "" },
+      { "title": "The Impossible Quiz 2", "category": "Réflexion", "url": "https://poki.com/fr/g/the-impossible-quiz-2", "embed": "", "thumb": "" },
+      { "title": "Rainbow Obby", "category": "Course", "url": "https://poki.com/fr/g/rainbow-obby", "embed": "", "thumb": "" },
+      { "title": "Among Us Online", "category": "Multijoueur", "url": "https://poki.com/fr/g/among-us", "embed": "", "thumb": "" },
+      { "title": "Bad Piggies", "category": "Réflexion", "url": "https://poki.com/fr/g/bad-piggies", "embed": "", "thumb": "" },
+      { "title": "Baldi's Basics", "category": "Action", "url": "https://poki.com/fr/g/baldis-basics", "embed": "", "thumb": "" },
+      { "title": "Basket Random", "category": "Multijoueur", "url": "https://poki.com/fr/g/basket-random", "embed": "", "thumb": "" },
+      { "title": "BitLife", "category": "Réflexion", "url": "https://poki.com/fr/g/bitlife", "embed": "", "thumb": "" },
+      { "title": "Bob The Robber", "category": "Réflexion", "url": "https://poki.com/fr/g/bob-the-robber", "embed": "", "thumb": "" },
+      { "title": "Boxing Random", "category": "Multijoueur", "url": "https://poki.com/fr/g/boxing-random", "embed": "", "thumb": "" },
+      { "title": "Brain Test", "category": "Réflexion", "url": "https://poki.com/fr/g/brain-test", "embed": "", "thumb": "" },
+      { "title": "Bubble Shooter", "category": "Réflexion", "url": "https://poki.com/fr/g/bubble-shooter", "embed": "", "thumb": "" },
+      { "title": "Burnout Drift", "category": "Course", "url": "https://poki.com/fr/g/burnout-drift", "embed": "", "thumb": "" },
+      { "title": "Cannon Basketball 4", "category": "Action", "url": "https://poki.com/fr/g/cannon-basketball-4", "embed": "", "thumb": "" },
+      { "title": "Car Rush", "category": "Course", "url": "https://poki.com/fr/g/car-rush", "embed": "", "thumb": "" },
+      { "title": "Cluster Rush", "category": "Course", "url": "https://poki.com/fr/g/cluster-rush", "embed": "", "thumb": "" },
+      { "title": "Color Switch", "category": "Course", "url": "https://poki.com/fr/g/color-switch", "embed": "", "thumb": "" },
+      { "title": "Coreball", "category": "Réflexion", "url": "https://poki.com/fr/g/coreball", "embed": "", "thumb": "" },
+      { "title": "Cover Orange", "category": "Réflexion", "url": "https://poki.com/fr/g/cover-orange", "embed": "", "thumb": "" },
+      { "title": "Crazy Roll 3D", "category": "Course", "url": "https://poki.com/fr/g/crazy-roll-3d", "embed": "", "thumb": "" },
+      { "title": "CubeField", "category": "Course", "url": "https://poki.com/fr/g/cubefield", "embed": "", "thumb": "" },
+      { "title": "Cut the Rope 2", "category": "Réflexion", "url": "https://poki.com/fr/g/cut-the-rope-2", "embed": "", "thumb": "" },
+      { "title": "Death Run 3D", "category": "Course", "url": "https://poki.com/fr/g/death-run-3d", "embed": "", "thumb": "" },
+      { "title": "Dino Game", "category": "Course", "url": "https://poki.com/fr/g/dino-game", "embed": "", "thumb": "" },
+      { "title": "Doodle Jump", "category": "Course", "url": "https://poki.com/fr/g/doodle-jump", "embed": "", "thumb": "" },
+      { "title": "Draw Climber", "category": "Course", "url": "https://poki.com/fr/g/draw-climber", "embed": "", "thumb": "" },
+      { "title": "Drift Hunters", "category": "Course", "url": "https://poki.com/fr/g/drift-hunters", "embed": "", "thumb": "" },
+      { "title": "Duck Life 4", "category": "Course", "url": "https://poki.com/fr/g/duck-life-4", "embed": "", "thumb": "" },
+      { "title": "Earn to Die 2", "category": "Course", "url": "https://poki.com/fr/g/earn-to-die-2", "embed": "", "thumb": "" },
+      { "title": "Elastic Man", "category": "Action", "url": "https://poki.com/fr/g/elastic-man", "embed": "", "thumb": "" },
+      { "title": "FNAF Web", "category": "Action", "url": "https://poki.com/fr/g/five-nights-at-freddys", "embed": "", "thumb": "" },
+      { "title": "Flappy Bird", "category": "Course", "url": "https://poki.com/fr/g/flappy-bird", "embed": "", "thumb": "" },
+      { "title": "Football Legends", "category": "Multijoueur", "url": "https://poki.com/fr/g/football-legends", "embed": "", "thumb": "" },
+      { "title": "Friday Night Funkin'", "category": "Action", "url": "https://poki.com/fr/g/friday-night-funkin", "embed": "", "thumb": "" },
+      { "title": "Funny Shooter 2", "category": "Action", "url": "https://poki.com/fr/g/funny-shooter-2", "embed": "", "thumb": "" },
+      { "title": "Getaway Shootout 2", "category": "Multijoueur", "url": "https://poki.com/fr/g/getaway-shootout-2", "embed": "", "thumb": "" },
+      { "title": "Google Feud", "category": "Réflexion", "url": "https://poki.com/fr/g/google-feud", "embed": "", "thumb": "" },
+      { "title": "Granny Web", "category": "Action", "url": "https://poki.com/fr/g/granny", "embed": "", "thumb": "" },
+      { "title": "Gun Mayhem 2", "category": "Multijoueur", "url": "https://poki.com/fr/g/gun-mayhem-2", "embed": "", "thumb": "" },
+      { "title": "Happy Wheels", "category": "Course", "url": "https://poki.com/fr/g/happy-wheels", "embed": "", "thumb": "" },
+      { "title": "House of Hazards", "category": "Multijoueur", "url": "https://poki.com/fr/g/house-of-hazards", "embed": "", "thumb": "" },
+      { "title": "Idle Ants", "category": "Réflexion", "url": "https://poki.com/fr/g/idle-ants", "embed": "", "thumb": "" },
+      { "title": "Idle Miner Tycoon", "category": "Réflexion", "url": "https://poki.com/fr/g/idle-miner-tycoon", "embed": "", "thumb": "" },
+      { "title": "Impossible Quiz", "category": "Réflexion", "url": "https://poki.com/fr/g/impossible-quiz", "embed": "", "thumb": "" },
+      { "title": "Iron Snout", "category": "Action", "url": "https://poki.com/fr/g/iron-snout", "embed": "", "thumb": "" },
+      { "title": "Jacksmith", "category": "Réflexion", "url": "https://poki.com/fr/g/jacksmith", "embed": "", "thumb": "" },
+      { "title": "Johnny Trigger", "category": "Action", "url": "https://poki.com/fr/g/johnny-trigger", "embed": "", "thumb": "" },
+      { "title": "Just Fall.LOL", "category": "Multijoueur", "url": "https://poki.com/fr/g/just-fall-lol", "embed": "", "thumb": "" },
+      { "title": "Madalin Stunt Cars 2", "category": "Course", "url": "https://poki.com/fr/g/madalin-stunt-cars-2", "embed": "", "thumb": "" },
+      { "title": "Mahjong Solitaire", "category": "Réflexion", "url": "https://poki.com/fr/g/mahjong-solitaire", "embed": "", "thumb": "" },
+      { "title": "Master Chess", "category": "Réflexion", "url": "https://poki.com/fr/g/master-chess", "embed": "", "thumb": "" },
+      { "title": "Merge Round Racers", "category": "Course", "url": "https://poki.com/fr/g/merge-round-racers", "embed": "", "thumb": "" },
+      { "title": "Minecraft Classic", "category": "Multijoueur", "url": "https://poki.com/fr/g/minecraft-classic", "embed": "", "thumb": "" },
+      { "title": "Moto X3M Pool Party", "category": "Course", "url": "https://poki.com/fr/g/moto-x3m-pool-party", "embed": "", "thumb": "" },
+      { "title": "Moto X3M Spooky Land", "category": "Course", "url": "https://poki.com/fr/g/moto-x3m-spooky-land", "embed": "", "thumb": "" },
+      { "title": "Moto X3M Winter", "category": "Course", "url": "https://poki.com/fr/g/moto-x3m-winter", "embed": "", "thumb": "" },
+      { "title": "Ngon", "category": "Action", "url": "https://poki.com/fr/g/ngon", "embed": "", "thumb": "" },
+      { "title": "OvO", "category": "Course", "url": "https://poki.com/fr/g/ovo", "embed": "", "thumb": "" },
+      { "title": "Papa's Burgeria", "category": "Réflexion", "url": "https://poki.com/fr/g/papas-burgeria", "embed": "", "thumb": "" },
+      { "title": "Papa's Cupcakeria", "category": "Réflexion", "url": "https://poki.com/fr/g/papas-cupcakeria", "embed": "", "thumb": "" },
+      { "title": "Papa's Freezeria", "category": "Réflexion", "url": "https://poki.com/fr/g/papas-freezeria", "embed": "", "thumb": "" },
+      { "title": "Penalty Kick Wiz", "category": "Action", "url": "https://poki.com/fr/g/penalty-kick-wiz", "embed": "", "thumb": "" },
+      { "title": "Pixel Gun 3D Web", "category": "Multijoueur", "url": "https://poki.com/fr/g/pixel-gun-3d", "embed": "", "thumb": "" },
+      { "title": "Pool Club", "category": "Multijoueur", "url": "https://poki.com/fr/g/pool-club", "embed": "", "thumb": "" },
+      { "title": "Pou Web", "category": "Mobile", "url": "https://poki.com/fr/g/pou", "embed": "", "thumb": "" },
+      { "title": "Precision Client", "category": "Action", "url": "https://poki.com/fr/g/precision-client", "embed": "", "thumb": "" },
+      { "title": "Rabbit Samurai", "category": "Réflexion", "url": "https://poki.com/fr/g/rabbit-samurai", "embed": "", "thumb": "" },
+      { "title": "Raft Wars 2", "category": "Action", "url": "https://poki.com/fr/g/raft-wars-2", "embed": "", "thumb": "" },
+      { "title": "Recoil", "category": "Action", "url": "https://poki.com/fr/g/recoil", "embed": "", "thumb": "" },
+      { "title": "Retro Bowl College", "category": "Action", "url": "https://poki.com/fr/g/retro-bowl-college", "embed": "", "thumb": "" },
+      { "title": "Riddle School", "category": "Réflexion", "url": "https://poki.com/fr/g/riddle-school", "embed": "", "thumb": "" },
+      { "title": "Rocket Soccer Derby", "category": "Multijoueur", "url": "https://poki.com/fr/g/rocket-soccer-derby", "embed": "", "thumb": "" },
+      { "title": "Rollin'Ball", "category": "Course", "url": "https://poki.com/fr/g/rollin-ball", "embed": "", "thumb": "" },
+      { "title": "Run 2", "category": "Course", "url": "https://poki.com/fr/g/run-2", "embed": "", "thumb": "" },
+      { "title": "Sand Tetris", "category": "Réflexion", "url": "https://poki.com/fr/g/sand-tetris", "embed": "", "thumb": "" },
+      { "title": "Slope 2", "category": "Course", "url": "https://poki.com/fr/g/slope-2", "embed": "", "thumb": "" },
+      { "title": "Slope 3", "category": "Course", "url": "https://poki.com/fr/g/slope-3", "embed": "", "thumb": "" },
+      { "title": "Snail Bob", "category": "Réflexion", "url": "https://poki.com/fr/g/snail-bob", "embed": "", "thumb": "" },
+      { "title": "Soccer Random", "category": "Multijoueur", "url": "https://poki.com/fr/g/soccer-random", "embed": "", "thumb": "" },
+      { "title": "Solitaire", "category": "Réflexion", "url": "https://poki.com/fr/g/solitaire", "embed": "", "thumb": "" },
+      { "title": "Space Waves", "category": "Course", "url": "https://poki.com/fr/g/space-waves", "embed": "", "thumb": "" },
+      { "title": "Stack", "category": "Réflexion", "url": "https://poki.com/fr/g/stack", "embed": "", "thumb": "" },
+      { "title": "Stick Duel Battle", "category": "Multijoueur", "url": "https://poki.com/fr/g/stick-duel-battle", "embed": "", "thumb": "" },
+      { "title": "Stick Merge", "category": "Action", "url": "https://poki.com/fr/g/stick-merge", "embed": "", "thumb": "" },
+      { "title": "Stickman Fighter", "category": "Action", "url": "https://poki.com/fr/g/stickman-fighter", "embed": "", "thumb": "" },
+      { "title": "Subway Surfers Tokyo", "category": "Course", "url": "https://poki.com/fr/g/subway-surfers-tokyo", "embed": "", "thumb": "" },
+      { "title": "Sudoku", "category": "Réflexion", "url": "https://poki.com/fr/g/sudoku", "embed": "", "thumb": "" },
+      { "title": "Super Mario 63", "category": "Action", "url": "https://poki.com/fr/g/super-mario-63", "embed": "", "thumb": "" },
+      { "title": "Tank Trouble 2", "category": "Multijoueur", "url": "https://poki.com/fr/g/tank-trouble-2", "embed": "", "thumb": "" },
+      { "title": "Tap Tap Shots", "category": "Action", "url": "https://poki.com/fr/g/tap-tap-shots", "embed": "", "thumb": "" },
+      { "title": "Temple of Boom", "category": "Multijoueur", "url": "https://poki.com/fr/g/temple-of-boom", "embed": "", "thumb": "" },
+      { "title": "Tennis Masters", "category": "Multijoueur", "url": "https://poki.com/fr/g/tennis-masters", "embed": "", "thumb": "" },
+      { "title": "Tiny Fishing", "category": "Réflexion", "url": "https://poki.com/fr/g/tiny-fishing", "embed": "", "thumb": "" },
+      { "title": "Tomb of the Mask", "category": "Course", "url": "https://poki.com/fr/g/tomb-of-the-mask", "embed": "", "thumb": "" },
+      { "title": "Tower Master", "category": "Réflexion", "url": "https://poki.com/fr/g/tower-master", "embed": "", "thumb": "" },
+      { "title": "Traffic Mania", "category": "Course", "url": "https://poki.com/fr/g/traffic-mania", "embed": "", "thumb": "" },
+      { "title": "Tube Jumpers", "category": "Multijoueur", "url": "https://poki.com/fr/g/tube-jumpers", "embed": "", "thumb": "" },
+      { "title": "Tunnel Rush 2", "category": "Course", "url": "https://poki.com/fr/g/tunnel-rush-2", "embed": "", "thumb": "" },
+      { "title": "Unicycle Hero", "category": "Course", "url": "https://poki.com/fr/g/unicycle-hero", "embed": "", "thumb": "" },
+      { "title": "Vex 3", "category": "Course", "url": "https://poki.com/fr/g/vex-3", "embed": "", "thumb": "" },
+      { "title": "Vex 4", "category": "Course", "url": "https://poki.com/fr/g/vex-4", "embed": "", "thumb": "" },
+      { "title": "Vex 5", "category": "Course", "url": "https://poki.com/fr/g/vex-5", "embed": "", "thumb": "" },
+      { "title": "Vex 6", "category": "Course", "url": "https://poki.com/fr/g/vex-6", "embed": "", "thumb": "" },
+      { "title": "Vex 7", "category": "Course", "url": "https://poki.com/fr/g/vex-7", "embed": "", "thumb": "" },
+      { "title": "Volley Random", "category": "Multijoueur", "url": "https://poki.com/fr/g/volley-random", "embed": "", "thumb": "" },
+      { "title": "Watermelon Game", "category": "Réflexion", "url": "https://poki.com/fr/g/watermelon-game", "embed": "", "thumb": "" },
+      { "title": "Wheely 8", "category": "Réflexion", "url": "https://poki.com/fr/g/wheely-8", "embed": "", "thumb": "" },
+      { "title": "Whack Your Boss", "category": "Action", "url": "https://poki.com/fr/g/whack-your-boss", "embed": "", "thumb": "" },
+      { "title": "Worlds Hardest Game", "category": "Réflexion", "url": "https://poki.com/fr/g/worlds-hardest-game", "embed": "", "thumb": "" },
+      { "title": "Wrath", "category": "Action", "url": "https://poki.com/fr/g/wrath", "embed": "", "thumb": "" },
+      { "title": "X Trench Run", "category": "Action", "url": "https://poki.com/fr/g/x-trench-run", "embed": "", "thumb": "" },
+      { "title": "Zombie Derby", "category": "Course", "url": "https://poki.com/fr/g/zombie-derby", "embed": "", "thumb": "" },
+      { "title": "Zombies Ate My Neighbors", "category": "Action", "url": "https://poki.com/fr/g/zombies-ate-my-neighbors", "embed": "", "thumb": "" }
+    ]
+  </script>
+
+  <script>
+    const CLE_FAVORIS = "gaming_zone_favoris_v1";
+    const CLE_RECENTS = "gaming_zone_recents_v1";
+    const MAX_RECENTS = 6;
+    const TAILLE_LOT = 60;
+
+    const liste = document.getElementById("liste-jeux");
+    const barre = document.getElementById("recherche");
+    const btnHasard = document.getElementById("btn-hasard");
+    const btnPack1000 = document.getElementById("btn-pack-1000");
+    const btnAfficherPlus = document.getElementById("btn-afficher-plus");
+    const recentsSection = document.getElementById("recents-section");
+    const listeRecents = document.getElementById("liste-recents");
+    const btnEffacerRecents = document.getElementById("btn-effacer-recents");
+    const zonesCategories = document.getElementById("categories");
+    const etat = document.getElementById("etat");
+    const messageVide = document.getElementById("aucun-resultat");
+
+    const lecteur = document.getElementById("lecteur");
+    const iframeJeu = document.getElementById("iframe-jeu");
+    const titreJeu = document.getElementById("titre-jeu");
+    const btnFermer = document.getElementById("btn-fermer");
+
+    let jeuxBase = [];
+    let tousLesJeux = [];
+    let jeuxFiltres = [];
+    let limiteAffichage = TAILLE_LOT;
+    let categorieActive = "Tous";
+    let favoris = chargerFavoris();
+    let recents = chargerRecents();
+    let pack1000Charge = false;
+
+    function chargerFavoris() {
+      try {
+        const sauvegarde = JSON.parse(localStorage.getItem(CLE_FAVORIS) || "[]");
+        return Array.isArray(sauvegarde) ? sauvegarde : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function sauvegarderFavoris() {
+      try {
+        localStorage.setItem(CLE_FAVORIS, JSON.stringify(favoris));
+      } catch (e) {}
+    }
+
+    function chargerRecents() {
+      try {
+        const sauvegarde = JSON.parse(localStorage.getItem(CLE_RECENTS) || "[]");
+        return Array.isArray(sauvegarde) ? sauvegarde : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function sauvegarderRecents() {
+      try {
+        localStorage.setItem(CLE_RECENTS, JSON.stringify(recents));
+      } catch (e) {}
+    }
+
+    function enregistrerRecent(jeu) {
+      if (!jeu || !jeu.title) return;
+      recents = [jeu.title, ...recents.filter((titre) => titre !== jeu.title)].slice(0, MAX_RECENTS);
+      sauvegarderRecents();
+      afficherRecents();
+    }
+
+    function afficherRecents() {
+      const jeuxRecents = recents
+        .map((titre) => tousLesJeux.find((j) => j.title === titre))
+        .filter(Boolean);
+
+      listeRecents.innerHTML = "";
+      if (!jeuxRecents.length) {
+        recentsSection.classList.remove("actif");
+        return;
+      }
+
+      for (const jeu of jeuxRecents) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "recent-btn";
+        btn.textContent = jeu.title;
+        btn.addEventListener("click", () => ouvrirJeu(jeu));
+        listeRecents.appendChild(btn);
+      }
+      recentsSection.classList.add("actif");
+    }
+
+    btnEffacerRecents.addEventListener("click", () => {
+      recents = [];
+      sauvegarderRecents();
+      afficherRecents();
+    });
+
+    function estFavori(titre) {
+      return favoris.includes(titre);
+    }
+
+    function basculerFavori(titre) {
+      if (estFavori(titre)) {
+        favoris = favoris.filter((item) => item !== titre);
+      } else {
+        favoris.push(titre);
+      }
+      sauvegarderFavoris();
+      construireCategories(tousLesJeux);
+      filtrerEtAfficher(false);
+    }
+
+    function htmlMiniJeuLocal(type) {
+      if (type === "local:morpion") {
+        return `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><style>
+          body{margin:0;background:#111;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;gap:12px;}
+          .grid{display:grid;grid-template-columns:repeat(3,88px);gap:8px;}
+          button.cell{width:88px;height:88px;font-size:36px;font-weight:bold;background:#222;color:orange;border:2px solid orange;border-radius:10px;cursor:pointer;}
+          button.reset{padding:8px 14px;background:orange;color:#000;border:none;border-radius:8px;font-weight:bold;cursor:pointer;}
+        </style></head><body>
+          <div id="status">Tour de X</div>
+          <div class="grid" id="grid"></div>
+          <button class="reset" id="reset">Rejouer</button>
+          <script>
+            const grid=document.getElementById('grid'),status=document.getElementById('status'),reset=document.getElementById('reset');
+            let board,turn,done;
+            const wins=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+            function init(){board=Array(9).fill('');turn='X';done=false;status.textContent='Tour de X';render();}
+            function check(){for(const[a,b,c]of wins)if(board[a]&&board[a]===board[b]&&board[a]===board[c])return board[a];return board.every(Boolean)?'NUL':null;}
+            function render(){grid.innerHTML='';board.forEach((v,i)=>{const b=document.createElement('button');b.className='cell';b.textContent=v;b.onclick=()=>{if(done||board[i])return;board[i]=turn;const r=check();if(r){done=true;status.textContent=r==='NUL'?'Match nul !':r+' a gagné !';}else{turn=turn==='X'?'O':'X';status.textContent='Tour de '+turn;}render();};grid.appendChild(b);});}
+            reset.onclick=init;init();
+          <\/script></body></html>`;
+      }
+      return `<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><style>
+        body{margin:0;background:#111;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;gap:14px;text-align:center;padding:12px;}
+        #zone{width:220px;height:220px;border-radius:18px;background:#333;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:bold;cursor:pointer;user-select:none;}
+        #zone.pret{background:#1b8a5a;color:#fff;}
+      </style></head><body>
+        <div id="score">Meilleur : —</div>
+        <div id="zone">Appuie pour démarrer</div>
+        <script>
+          const zone=document.getElementById('zone'),scoreEl=document.getElementById('score');
+          let state='idle',start=0,timer=null,best=null;
+          function startRound(){state='wait';zone.className='';zone.textContent='Attends le vert...';timer=setTimeout(()=>{state='ready';zone.className='pret';zone.textContent='APPUIE !';start=performance.now();},900+Math.random()*1800);}
+          zone.onclick=()=>{if(state==='idle'||state==='done'){startRound();}else if(state==='wait'){clearTimeout(timer);state='done';zone.textContent='Trop tôt ! Rejouer';}else if(state==='ready'){const ms=Math.round(performance.now()-start);best=best===null?ms:Math.min(best,ms);scoreEl.textContent='Meilleur : '+best+' ms';state='done';zone.className='';zone.textContent=ms+' ms — Rejouer';}};
+        <\/script></body></html>`;
+    }
+
+    function ouvrirJeu(jeu) {
+      enregistrerRecent(jeu);
+
+      if (jeu.embed && jeu.embed.startsWith("local:")) {
+        titreJeu.textContent = jeu.title || "Jeu";
+        iframeJeu.removeAttribute("src");
+        iframeJeu.srcdoc = htmlMiniJeuLocal(jeu.embed);
+        lecteur.classList.add("actif");
+        lecteur.setAttribute("aria-hidden", "false");
+        return;
+      }
+
+      if (jeu.url) {
+        window.open(jeu.url, "_blank", "noopener,noreferrer");
+      }
+    }
+
+    function fermerJeu() {
+      iframeJeu.removeAttribute("srcdoc");
+      iframeJeu.src = "";
+      lecteur.classList.remove("actif");
+      lecteur.setAttribute("aria-hidden", "true");
+    }
+
+    btnFermer.addEventListener("click", fermerJeu);
+
+    btnHasard.addEventListener("click", () => {
+      const pool = jeuxFiltres.length ? jeuxFiltres : tousLesJeux;
+      if (!pool.length) return;
+      const index = Math.floor(Math.random() * pool.length);
+      ouvrirJeu(pool[index]);
+    });
+
+    function genererMiniatureSvg(jeu) {
+      const couleurs = { Course: "#ff7b00", Action: "#e63946", Multijoueur: "#2a9d8f", Réflexion: "#457b9d", Mobile: "#8338ec" };
+      const bg = couleurs[jeu.category] || "#333333";
+      const initiales = (jeu.title || "GZ").split(/\s+/).slice(0, 2).map((m) => m[0]).join("").toUpperCase();
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" rx="24" fill="${bg}"/><text x="100" y="118" font-family="sans-serif" font-size="68" font-weight="bold" fill="#ffffff" text-anchor="middle">${initiales}</text></svg>`;
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    function obtenirSourceMiniature(jeu) {
+      if (jeu.thumb) return jeu.thumb;
+      if (jeu.url) {
+        try {
+          const domaine = new URL(jeu.url).hostname;
+          return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domaine)}&sz=128`;
+        } catch (e) {}
+      }
+      return genererMiniatureSvg(jeu);
+    }
+
+    function filtrerEtAfficher(reinitialiserLimite = true) {
+      if (reinitialiserLimite) {
+        limiteAffichage = TAILLE_LOT;
+      }
+
+      const mot = barre.value.trim().toLowerCase();
+      jeuxFiltres = tousLesJeux.filter((jeu) => {
+        const okCat = categorieActive === "Tous" || (categorieActive === "Favoris" && estFavori(jeu.title)) || jeu.category === categorieActive;
+        const okMot = !mot || (jeu.title || "").toLowerCase().includes(mot);
+        return okCat && okMot;
+      });
+
+      const aAfficher = jeuxFiltres.slice(0, limiteAffichage);
+      liste.innerHTML = "";
+
+      for (const jeu of aAfficher) {
+        const li = document.createElement("li");
+        const wrap = document.createElement("div");
+        wrap.className = "carte-wrap";
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "carte";
+
+        const img = document.createElement("img");
+        img.src = obtenirSourceMiniature(jeu);
+        img.alt = jeu.title || "Jeu";
+        img.loading = "lazy";
+        img.referrerPolicy = "no-referrer";
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = genererMiniatureSvg(jeu);
+        };
+        btn.appendChild(img);
+
+        const span = document.createElement("span");
+        span.textContent = jeu.title || "Sans titre";
+        btn.appendChild(span);
+
+        if (jeu.category) {
+          const badge = document.createElement("span");
+          badge.className = "badge-cat";
+          badge.textContent = jeu.category;
+          btn.appendChild(badge);
+        }
+
+        const mode = document.createElement("span");
+        mode.className = "badge-mode";
+        mode.textContent = jeu.embed && jeu.embed.startsWith("local:") ? "Intégré" : "Nouvel onglet";
+        btn.appendChild(mode);
+
+        const favBtn = document.createElement("button");
+        favBtn.type = "button";
+        const isFav = estFavori(jeu.title);
+        favBtn.className = "fav-btn" + (isFav ? " actif" : "");
+        favBtn.textContent = isFav ? "★" : "☆";
+        favBtn.title = isFav ? "Retirer des favoris" : "Ajouter aux favoris";
+        favBtn.setAttribute("aria-label", favBtn.title);
+        favBtn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          basculerFavori(jeu.title);
+        });
+
+        btn.addEventListener("click", () => ouvrirJeu(jeu));
+        wrap.appendChild(btn);
+        wrap.appendChild(favBtn);
+        li.appendChild(wrap);
+        liste.appendChild(li);
+      }
+
+      const reste = jeuxFiltres.length - aAfficher.length;
+      btnAfficherPlus.style.display = reste > 0 ? "block" : "none";
+      if (reste > 0) {
+        btnAfficherPlus.textContent = `Afficher plus de jeux (${reste} restant(s))`;
+      }
+
+      etat.textContent = `${aAfficher.length} / ${jeuxFiltres.length} jeu(x) affiché(s) · ${favoris.length} favori(s)`;
+      messageVide.style.display = jeuxFiltres.length === 0 ? "block" : "none";
+    }
+
+    function construireCategories(jeux) {
+      const categories = ["Tous", "Favoris", ...new Set(jeux.map((j) => j.category).filter(Boolean))];
+      zonesCategories.innerHTML = "";
+      for (const cat of categories) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "cat-btn" + (cat === categorieActive ? " actif" : "");
+        btn.textContent = cat === "Favoris" ? `Favoris (${favoris.length})` : cat;
+        btn.addEventListener("click", () => {
+          categorieActive = cat;
+          construireCategories(tousLesJeux);
+          filtrerEtAfficher(true);
+        });
+        zonesCategories.appendChild(btn);
+      }
+    }
+
+    function etendreCataloguePourTest(sourceJeux, cibleTotal = 1214) {
+      const resultat = [...sourceJeux];
+      const categories = ["Course", "Action", "Multijoueur", "Réflexion", "Mobile"];
+      let index = 1;
+
+      while (resultat.length < cibleTotal) {
+        const base = sourceJeux[(index - 1) % sourceJeux.length] || {};
+        const cat = categories[index % categories.length];
+        resultat.push({
+          title: `${base.title || "Arcade"} #${index}`,
+          category: cat,
+          url: base.url || "https://poki.com/fr",
+          embed: "",
+          thumb: ""
+        });
+        index++;
+      }
+      return resultat;
+    }
+
+    function activerPack1000() {
+      if (pack1000Charge || !jeuxBase.length) return;
+      tousLesJeux = etendreCataloguePourTest(jeuxBase, 1214);
+      pack1000Charge = true;
+
+      if (btnPack1000) {
+        btnPack1000.textContent = "✓ Pack 1000 jeux chargé (1214)";
+        btnPack1000.disabled = true;
+      }
+
+      construireCategories(tousLesJeux);
+      afficherRecents();
+      filtrerEtAfficher(true);
+    }
+
+    function chargerCatalogue() {
+      try {
+        const brut = document.getElementById("jeux-data").textContent;
+        const jeux = JSON.parse(brut);
+        jeuxBase = Array.isArray(jeux) ? jeux : [];
+        tousLesJeux = [...jeuxBase];
+        construireCategories(tousLesJeux);
+        afficherRecents();
+        filtrerEtAfficher(true);
+      } catch (e) {
+        etat.textContent = "Erreur de lecture des jeux.";
+      }
+    }
+
+    btnAfficherPlus.addEventListener("click", () => {
+      limiteAffichage += TAILLE_LOT;
+      filtrerEtAfficher(false);
+    });
+
+    if (btnPack1000) {
+      btnPack1000.addEventListener("click", activerPack1000);
+    }
+
+    barre.addEventListener("input", () => filtrerEtAfficher(true));
     chargerCatalogue();
   </script>
 </body>
